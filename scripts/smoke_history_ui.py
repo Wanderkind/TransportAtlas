@@ -66,6 +66,9 @@ def timetable(driver, expect_changed=None):
         rows[0].find_element(By.CSS_SELECTOR, '.trip-expand').click()
         until(driver, lambda d: d.find_elements(By.CSS_SELECTOR, '.trip-detail .stop-differences li, .trip-detail p.muted'),
               'trip stop detail')
+        # Phase 8B: a row from the comparison is a pairing the comparison itself made.
+        assert driver.find_element(By.CSS_SELECTOR, '.trip-detail').get_attribute('data-pairing') == 'verified_match'
+        assert not driver.find_elements(By.CSS_SELECTOR, '[data-pairing-warning]')
     assert 'Equal trip totals do not mean every trip is unchanged' in text(driver, '.timetable-changes')
     return counts
 

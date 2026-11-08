@@ -88,7 +88,9 @@ export type TimetableDiff={source_id:string;policy:string;status:'ok'|'incompara
  records?:TripRecord[];routes?:string[];page?:{status_filter:string;route_filter:string|null;matching:number;offset:number;limit:number;truncated:boolean;next_offset:number|null}};
 export type TripStop={sequence:number;stop_id:string;name:string|null;arrival:string|null;departure:string|null};
 export type TripDifference={change:'time'|'added_stop'|'removed_stop';stop_id:string;name?:string|null;baseline_sequence?:number;comparison_sequence?:number;baseline_arrival?:string|null;comparison_arrival?:string|null;baseline_departure?:string|null;comparison_departure?:string|null;shift_seconds?:number|null};
-export type TimetableTripDetail={baseline:TripView|null;comparison:TripView|null;baseline_stops:TripStop[]|null;comparison_stops:TripStop[]|null;differences:TripDifference[]|null;note:string};
+export type TripPairing={status:'verified_match'|'unverified_pair'|'single_trip';match_verified:boolean;service_date:string|null;match:TripMatch|null;diff_status:TripStatus|null;
+ baseline_trip_record:{id:string;status:TripStatus;paired_with:string|null}|null;comparison_trip_record:{id:string;status:TripStatus;paired_with:string|null}|null;explanation:string|null};
+export type TimetableTripDetail={pairing:TripPairing;baseline:TripView|null;comparison:TripView|null;baseline_stops:TripStop[]|null;comparison_stops:TripStop[]|null;differences:TripDifference[]|null;note:string};
 export const historyEndpoints={
  sources:'/api/v1/history/sources',
  snapshots:(source:string,d:string,sort:InventorySort='retrieved')=>`/api/v1/history/${q(source)}/snapshots?date=${q(d)}&sort=${sort}`,
@@ -97,5 +99,5 @@ export const historyEndpoints={
  timetable:(r:ComparisonRequest,status='differences',route='',limit=100,offset=0)=>`/api/v1/history/${q(r.source)}/timetable-diff?baseline=${q(r.baseline)}&comparison=${q(r.comparison)}&policy=${r.policy}`+
    (r.policy==='same_date'?`&date=${q(r.date)}`:`&baseline_date=${q(r.baselineDate)}&comparison_date=${q(r.comparisonDate)}`)+`&status=${q(status)}${route?`&route=${q(route)}`:''}&limit=${limit}&offset=${offset}`,
  trip:(r:ComparisonRequest,baselineTrip:string|null,comparisonTrip:string|null)=>`/api/v1/history/${q(r.source)}/timetable-trip?baseline=${q(r.baseline)}&comparison=${q(r.comparison)}`+
-   (baselineTrip?`&baseline_trip=${q(baselineTrip)}`:'')+(comparisonTrip?`&comparison_trip=${q(comparisonTrip)}`:''),
+   (baselineTrip?`&baseline_trip=${q(baselineTrip)}`:'')+(comparisonTrip?`&comparison_trip=${q(comparisonTrip)}`:'')+(r.policy==='same_date'?`&date=${q(r.date)}`:''),
 };

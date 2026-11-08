@@ -314,10 +314,11 @@ def create_app(db_path: str | Path | None = None,backend: str | None = None):
 
     @app.get('/api/v1/history/{source_id}/timetable-trip')
     def history_timetable_trip(source_id: str, baseline: str, comparison: str, baseline_trip: str | None = None,
-                               comparison_trip: str | None = None):
+                               comparison_trip: str | None = None,
+                               date_value: date | None = Query(default=None, alias='date')):
         try:
             return app.state.history.timetable_trip(source_id, baseline, comparison, baseline_trip=baseline_trip,
-                                                    comparison_trip=comparison_trip)
+                                                    comparison_trip=comparison_trip, service_date=date_value)
         except NotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc.args[0]))
         except HistoryError as exc:

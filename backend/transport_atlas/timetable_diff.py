@@ -29,6 +29,7 @@ are ``unsupported``.
 from __future__ import annotations
 
 from collections import defaultdict
+from bisect import bisect_left, bisect_right
 from difflib import SequenceMatcher
 
 from .schedule import active_services
@@ -66,6 +67,11 @@ def operating_trips(con, snapshot_id: str, service_day) -> dict[str, dict]:
     if not services:
         return {}
     marks = ','.join('?' * len(services))
+    # Count first, so an over-limit day is reported without materializing its trips.
+    count = rows(con, f'SELECT COUNT(*) AS n FROM trips WHERE snapshot_id=? AND service_id IN ({marks})',
+                 (snapshot_id, *services))[0]['n']
+    if count > MAX_TRIPS_PER_SIDE:
+        raise OverflowError(count)
     trips = {t['trip_id']: {**t, 'stops': [], 'frequencies': []} for t in rows(
         con, f'''SELECT trip_id,route_id,service_id,shape_id,direction_id,headsign FROM trips
                  WHERE snapshot_id=? AND service_id IN ({marks})''', (snapshot_id, *services))}
@@ -136,6 +142,12 @@ def stop_differences(a, b) -> list[dict]:
     return out
 
 
+def _norm(field, value):
+    if field == 'direction_id':
+        return None if value is None or value == '' else int(value)
+    return value or None
+
+
 def _change_kinds(a, b) -> list[str]:
     kinds = []
     if _first_departure(a) != _first_departure(b):
@@ -149,8 +161,10 @@ def _change_kinds(a, b) -> list[str]:
         kinds.append('stop_pattern')
     elif [(s[2], s[3]) for s in a['stops']] != [(s[2], s[3]) for s in b['stops']]:
         kinds.append('stop_times')
+    # Text fields: blank and missing both mean "not given". direction_id is numeric: 0 is a real
+    # direction and must never collapse to None (Phase 8B regression fix).
     for field, kind in (('route_id', 'route'), ('direction_id', 'direction'), ('headsign', 'headsign')):
-        if (a[field] or None) != (b[field] or None):
+        if _norm(field, a[field]) != _norm(field, b[field]):
             kinds.append(kind)
     return kinds
 
@@ -243,14 +257,35 @@ def diff_trips(old: dict[str, dict], new: dict[str, dict]) -> dict:
     rest_old = [old[k] for k in sorted(set(old) - used_old)]
     rest_new = [new[k] for k in sorted(set(new) - used_new)]
     cand_old, cand_new = defaultdict(list), defaultdict(list)
+    # Phase 8B: identical candidate set to the all-pairs loop, found via a (route, direction)
+    # bucket and a departure-sorted window (|shift| <= MAX_SHIFT_SECONDS), with similarity
+    # computed once per pair of stop sequences and skipped when difflib's upper bounds are
+    # already below MIN_SIMILARITY (real_quick_ratio >= quick_ratio >= ratio).
+    buckets: dict = defaultdict(list)
+    for b in rest_new:
+        buckets[key(b)].append((_first_departure(b), b['trip_id'], b))
+    for bucket in buckets.values():
+        bucket.sort(key=lambda x: (x[0], x[1]))
+    starts = {k: [x[0] for x in v] for k, v in buckets.items()}
+    sims: dict = {}
     for a in rest_old:
-        for b in rest_new:
-            if key(a) != key(b):
-                continue
-            shift = _first_departure(b) - _first_departure(a)
-            if abs(shift) > MAX_SHIFT_SECONDS:
-                continue
-            sim = _similarity(a, b)
+        bucket = buckets.get(key(a))
+        if not bucket:
+            continue
+        dep_a = _first_departure(a)
+        lo = bisect_left(starts[key(a)], dep_a - MAX_SHIFT_SECONDS)
+        hi = bisect_right(starts[key(a)], dep_a + MAX_SHIFT_SECONDS)
+        ids_a = tuple(s[1] for s in a['stops'])
+        for _dep, _id, b in sorted(bucket[lo:hi], key=lambda x: x[1]):
+            shift = _first_departure(b) - dep_a
+            ids_b = tuple(s[1] for s in b['stops'])
+            pair = (ids_a, ids_b)
+            sim = sims.get(pair)
+            if sim is None:
+                quick = SequenceMatcher(None, ids_a, ids_b, autojunk=False)
+                sim = (0.0 if quick.real_quick_ratio() < MIN_SIMILARITY or quick.quick_ratio() < MIN_SIMILARITY
+                       else _similarity(a, b))
+                sims[pair] = sim
             if sim < MIN_SIMILARITY:
                 continue
             c = {'baseline_trip_id': a['trip_id'], 'comparison_trip_id': b['trip_id'], 'departure_shift_seconds': shift,

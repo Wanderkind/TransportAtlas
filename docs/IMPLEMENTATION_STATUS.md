@@ -1,6 +1,25 @@
 # Implementation status — Windows local development, 2026-11-07
 
-## Current: Phase 8A per-trip timetable differences and Phase 7D2 hardening
+## Current: Phase 8B stabilization and portability (local commit, not pushed)
+
+- **Fixed:** in the per-trip diff, `direction_id = 0` collapsed to `None`, so a 0 → missing
+  direction change was reported as unchanged. Regression tests were added; the real ASPO
+  result is unaffected.
+- **Stop-by-stop detail is honest:** it states whether the requested pair was matched by
+  the comparison for that date (`verified_match`), was not (`unverified_pair`, with a
+  warning), or is one-sided.
+- **Matching is faster with identical results:** route/direction buckets, a departure
+  window and memoized similarity. The output equals the frozen Phase 8A algorithm on 60
+  seeded random cases and every benchmark scenario. The trip cap is checked with
+  `COUNT(*)` before loading.
+- **Portable bundle tools:** `scripts/evidence_bundle.py verify|restore`. Restore and
+  relocation were tested with a disposable copy of the real bundle.
+- **Integration plan for `main`:** [PHASE8C_INTEGRATION_PLAN.md](PHASE8C_INTEGRATION_PLAN.md).
+  It is a plan only; no PR was opened.
+
+Details: [PHASE8B_STABILIZATION_AND_PORTABILITY.md](PHASE8B_STABILIZATION_AND_PORTABILITY.md).
+
+## Historical: Phase 8A per-trip timetable differences and Phase 7D2 hardening
 
 **Phase 8A** (local commit) adds per-trip timetable differences to History, with a new API
 (`timetable-diff`, `timetable-trip`) and a "Timetable changes on selected service date" section.
@@ -76,9 +95,10 @@ swapped between validation and commit. A failure while writing the provenance
 sidecar now cleans up the archive created by that import. It was exercised only on
 temporary SQLite/DuckDB databases and the synthetic demo database.
 
-**No second real feed has been obtained or imported**, the real database's
-selection was not changed, and Phase 6's real historical comparison remains
-unverified. See [PHASE7A_SNAPSHOT_ADMINISTRATION.md](PHASE7A_SNAPSHOT_ADMINISTRATION.md),
+At that time (Phase 7A), **no second real feed had been obtained or imported**,
+the real database's selection was not changed, and Phase 6's real historical
+comparison was unverified. Superseded by Phases 7D0-8A.
+ See [PHASE7A_SNAPSHOT_ADMINISTRATION.md](PHASE7A_SNAPSHOT_ADMINISTRATION.md),
 including the Phase 7B authorization checklist.
 
 ## Historical: Phase 6 historical snapshot inventory and comparison

@@ -8,6 +8,22 @@ or a claim of complete real-world transport coverage.
 **Development and verification run locally. GitHub Actions are not required.**
 No accounts, paid infrastructure, public deployment or API keys are needed.
 
+## Current state (Phase 8B, 2026-11-09)
+
+- **Four official Sardinian operators** (ARST, ASPO Olbia, ATP Sassari, Trenitalia Sardegna)
+  are imported in the local `data/transport_atlas.duckdb`; one snapshot per operator is
+  selected for the atlas.
+- **ASPO has a second, historical snapshot**: Transitland version
+  `b48388a26eeffbadde634b526dc3cb1acd8606ab` (observed 2026-08-28). You downloaded it in a
+  browser with your own account; it was imported with honest archive provenance and **not
+  selected** (Phases 7D0-7D1). History compares it with the current ASPO version. On
+  Friday 2026-11-06, 319 → 319 trips: 317 unchanged and 2 changed (route 06 at 06:25,
+  72 → 76 stops; route 11 at 13:00 → 13:05), shown per trip in History (Phase 8A).
+- **Data is not in Git.** Databases, ZIPs, provenance records, backups and evidence live
+  under `data/` (git-ignored). A clean clone has no feeds. Import them yourself, or restore
+  a verified evidence bundle with `scripts/evidence_bundle.py` (see
+  [PHASE8B](docs/PHASE8B_STABILIZATION_AND_PORTABILITY.md)).
+
 ## Install on Windows
 
 Use Python 3.12 (minimum 3.11) and Node.js 20.19+ or 22.12+. The local audit used
@@ -91,8 +107,8 @@ verifies a backup first, and an import never changes the current selection:
 ```
 
 Mutating `data/transport_atlas.duckdb` additionally needs `--real-database`.
-**No second real feed version has been obtained or imported**; real historical
-comparison remains unverified.
+Since Phase 7D1 one real historical version (ASPO, from the Transitland archive) has been
+imported, non-activated, after separate approvals; see "Current state" above.
 
 A copy obtained from a third-party archive (for example a historical version from
 Transitland) needs `--archive-provenance` and a separate archive provenance
@@ -110,11 +126,21 @@ version page and the archive SHA-1, and leaves the delivery address as unknown
 
 History's comparison also lists **per-trip timetable differences** on the chosen
 service date: changed, added, removed and ambiguous trips, with the reason for each match
-and stop-by-stop detail ([details](docs/PHASE8A_TIMETABLE_DIFF.md)). To keep a
-hash-verified local recovery bundle of the database, every archive and the evidence,
-run `python scripts/build_evidence_bundle.py --restore-test` with services stopped.
-Copy that bundle to another drive yourself
-([details](docs/PHASE7D2_EVIDENCE_AND_PROVENANCE_FIXES.md)).
+and stop-by-stop detail ([details](docs/PHASE8A_TIMETABLE_DIFF.md)). Stop-by-stop
+detail says whether the two trips were actually paired by that comparison
+(`verified_match`) or not (`unverified_pair`, shown with a warning).
+
+**Backups and moving to another machine.**
+- `scripts/build_evidence_bundle.py` made the Phase 7D2 bundle. It is a one-off for this
+  desktop's data and refuses to run elsewhere.
+- `scripts/evidence_bundle.py verify <bundle>` checks any copied bundle read-only.
+- `scripts/evidence_bundle.py restore <bundle> <new empty folder>` rebuilds
+  `data/transport_atlas.duckdb` and `data/raw/` there, hash-checked and never overwriting.
+- Archive paths in the database are repository-relative. Start the app from the
+  repository root (the launch scripts do), and keep restore folders short on Windows
+  (260-character path limit).
+- Copying to an external drive is up to you; see
+  [PHASE8B](docs/PHASE8B_STABILIZATION_AND_PORTABILITY.md).
 
 ## Start and stop
 
@@ -147,7 +173,9 @@ npm run dev
 ```
 
 API health: `http://127.0.0.1:8000/api/v1/health`; API docs:
-`http://127.0.0.1:8000/docs`.
+`http://127.0.0.1:8000/docs`. If Windows reserves port 8000 (WinError 10013), start with
+`.\scripts\start_local.ps1 -Production -ApiPort 8765` and set
+`$env:TRANSPORT_ATLAS_API_PORT='8765'` before running the browser checks.
 
 ## Explore
 
@@ -277,6 +305,9 @@ delayed, out-of-order and failed responses. Add `&diagnostics=1` to a dashboard 
 to enable read-only map diagnostics used by these tests. Selenium and a working
 local Chrome installation are required; no remote browser service is used.
 The older `scripts/smoke_ui.py` expects the fictional fixture and an isolated demo DB.
+`smoke_history_ui.py` handles operators with one or more snapshots. Against the real
+database it runs the ASPO same-date comparison and per-trip view read-only. Real-database
+tests skip while the backend holds DuckDB's lock, so run the full suite with services stopped.
 
 ## Storage and remaining scope
 

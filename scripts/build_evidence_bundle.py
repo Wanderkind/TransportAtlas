@@ -1,5 +1,10 @@
 """Phase 7D2: build a hash-verified, non-overwriting local recovery bundle (read-only on originals).
 
+PURPOSE-BUILT, NOT GENERAL: it expects this desktop's Phase 7D1/7D2 state (the named pre-import
+backup and the user-downloaded historical ASPO ZIP below) and refuses to run without them, e.g.
+on a fresh clone or another laptop. To check or restore a bundle anywhere, use the general
+scripts/evidence_bundle.py (verify / restore).
+
 Writes only under a NEW folder data/backups/phase7d2-post-import-evidence-<UTC>/ (git-ignored):
 
   database/             consistent post-import copy via admin.create_backup (writer-excluding lock)
@@ -51,6 +56,10 @@ def main(argv=None) -> int:
     ap.add_argument('--restore-test', action='store_true',
                     help='Also restore the bundled post-import copy to a disposable path and compare it')
     args = ap.parse_args(argv)
+    missing = [str(p.relative_to(ROOT)) for p in (DB, PRE_IMPORT / 'backup.json', DOWNLOAD) if not p.exists()]
+    if missing:
+        raise SystemExit('This Phase 7D2 tool needs the original desktop data, which is missing here: '
+                         + ', '.join(missing) + '. Use scripts/evidence_bundle.py to verify or restore a copied bundle.')
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     bundle = ROOT / 'data' / 'backups' / f'phase7d2-post-import-evidence-{stamp}'
     bundle.mkdir(parents=True, exist_ok=False)  # never reuse or overwrite

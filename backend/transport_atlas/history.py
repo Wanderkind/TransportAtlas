@@ -427,8 +427,16 @@ class SnapshotHistory:
         return result
 
     def timetable_trip(self, source_id: str, baseline_id: str, comparison_id: str, *,
-                       baseline_trip: str | None, comparison_trip: str | None) -> dict:
-        """Stop-by-stop view of one trip pair (or one side of an added/removed trip)."""
+                       baseline_trip: str | None, comparison_trip: str | None,
+                       service_date: date | None = None) -> dict:
+        """Stop-by-stop view of one trip pair (or one side of an added/removed trip).
+
+        Phase 8B: the response always states whether the pair was established by the
+        timetable comparison. ``pairing.status`` is ``verified_match`` only if
+        ``timetable_diff`` for this exact snapshot pair and ``service_date`` paired these two
+        trip IDs; any other two-sided request is ``unverified_pair`` (shown, but never as a
+        match). A one-sided request is ``single_trip``.
+        """
         if not (baseline_trip or comparison_trip):
             raise HistoryError('Give baseline_trip and/or comparison_trip.')
         base, comp = self.snapshot(baseline_id), self.snapshot(comparison_id)
@@ -436,12 +444,58 @@ class SnapshotHistory:
             if snap['source_id'] != source_id:
                 raise HistoryError(f"The {role} snapshot belongs to source {snap['source_id']}, not {source_id}; "
                                    'snapshots of different operators are never compared.')
+            if snap['import_status'] != 'ready':
+                raise HistoryError(f"The {role} snapshot is not ready (status {snap['import_status']}).")
         a = ttd.single_trip(self.con, baseline_id, baseline_trip) if baseline_trip else None
         b = ttd.single_trip(self.con, comparison_id, comparison_trip) if comparison_trip else None
         if (baseline_trip and a is None) or (comparison_trip and b is None):
             raise NotFound('Trip not found in that snapshot')
+        pairing = self._pairing(source_id, baseline_id, comparison_id, baseline_trip, comparison_trip, service_date)
         names = lambda sid: {k: v['name'] for k, v in self._facts(sid)['stops'].items()}  # noqa: E731
-        return {'source_id': source_id, **ttd.trip_detail(a, b, names(baseline_id), names(comparison_id))}
+        return {'source_id': source_id, 'pairing': pairing,
+                **ttd.trip_detail(a, b, names(baseline_id), names(comparison_id))}
+
+    def _pairing(self, source_id, baseline_id, comparison_id, baseline_trip, comparison_trip, service_date) -> dict:
+        out = {'status': 'single_trip' if not (baseline_trip and comparison_trip) else 'unverified_pair',
+               'match_verified': False, 'service_date': service_date.isoformat() if service_date else None,
+               'match': None, 'diff_status': None, 'baseline_trip_record': None, 'comparison_trip_record': None,
+               'explanation': None}
+        if service_date is None:
+            out['explanation'] = ('No service date given, so this pairing was not checked against the timetable '
+                                  'comparison.' if out['status'] == 'unverified_pair' else
+                                  'One trip only; no service date given.')
+            return out
+        diff = self.timetable_diff(source_id, baseline_id, comparison_id, service_date=service_date, status='all',
+                                   limit=10 ** 9)
+        if diff['status'] != 'ok':
+            out['explanation'] = f"The timetable comparison for {service_date} is {diff['status']}: {diff['reason']}"
+            return out
+
+        def record_of(side, trip_id):
+            for r in diff['records']:
+                if (r[side] or {}).get('trip_id') == trip_id:
+                    return {'id': r['id'], 'status': r['status'],
+                            'paired_with': (r['comparison' if side == 'baseline' else 'baseline'] or {}).get('trip_id')}
+            return None
+
+        out['baseline_trip_record'] = record_of('baseline', baseline_trip) if baseline_trip else None
+        out['comparison_trip_record'] = record_of('comparison', comparison_trip) if comparison_trip else None
+        if out['status'] == 'single_trip':
+            rec = out['baseline_trip_record'] or out['comparison_trip_record']
+            out['diff_status'] = rec['status'] if rec else None
+            out['explanation'] = (f"On {service_date} this trip is '{rec['status']}' in the timetable comparison."
+                                  if rec else f'This trip does not operate on {service_date} in its version.')
+            return out
+        match = next((r for r in diff['records'] if (r['baseline'] or {}).get('trip_id') == baseline_trip
+                      and (r['comparison'] or {}).get('trip_id') == comparison_trip), None)
+        if match is not None:
+            out.update(status='verified_match', match_verified=True, match=match['match'], diff_status=match['status'],
+                       explanation=f'The timetable comparison for {service_date} paired these trips '
+                                   f"({match['match']['stage']}).")
+        else:
+            out['explanation'] = (f'The timetable comparison for {service_date} did NOT pair these two trips; the '
+                                  'stop differences below compare two unrelated records and are not a match.')
+        return out
 
     def _synthetic(self, snap) -> bool:
         """Fixture feeds are named SYNTHETIC by their agency; never present them as observed history."""

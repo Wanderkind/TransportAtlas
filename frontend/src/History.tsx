@@ -110,7 +110,10 @@ function TripStops({request,record}:{request:ComparisonRequest;record:TripRecord
  if(res.error)return <p role="alert">Stops unavailable: {res.error} <button type="button" onClick={res.retry}>Retry</button></p>;
  const d=res.data;if(!d)return <p role="status">Loading stops…</p>;
  const one=(stops:TimetableTripDetail['baseline_stops'],label:string)=>stops&&<div className="trip-stop-list"><b>{label}</b><ol>{stops.map(s=><li key={s.sequence}>{s.name??s.stop_id} <small>{s.stop_id} · arr {s.arrival??'—'} · dep {s.departure??'—'}</small></li>)}</ol></div>;
- return <div className="trip-detail" data-trip-detail={record.id}>
+ const p=d.pairing;
+ return <div className="trip-detail" data-trip-detail={record.id} data-pairing={p.status}>
+  {p.status==='unverified_pair'&&<p className="quality-item caution" role="alert" data-pairing-warning="true">Not a verified match: {p.explanation}</p>}
+  {p.status==='verified_match'&&<p className="muted" data-pairing-verified="true">{p.explanation}</p>}
   {d.differences?<>{!d.differences.length&&<p className="muted">Same stops and times.</p>}
    <ul className="stop-differences">{d.differences.map((x,i)=><li key={i} data-stop-change={x.change} data-stop-id={x.stop_id}>
     {x.change==='time'?<><b>{x.name??x.stop_id}</b> ({x.stop_id}): arr {x.baseline_arrival} → {x.comparison_arrival}, dep {x.baseline_departure} → {x.comparison_departure}{x.shift_seconds!=null?` (${minutes(x.shift_seconds)})`:''}</>
