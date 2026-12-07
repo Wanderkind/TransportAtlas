@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  redis-cache:
+    image: redis:7-alpine
+    container_name: transport_atlas_redis
+    ports:
+      - "6379:6379"
+    restart: always
+
+  osint-daemon:
+    build:
+      context: .
+      dockerfile: Dockerfile.daemon
+    container_name: grok_osint_daemon
+    depends_on:
+      - redis-cache
+    environment:
+      - XAI_API_KEY=${XAI_API_KEY}
+      - REDIS_URL=redis://redis-cache:6379/0
+    restart: unless-stopped

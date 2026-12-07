@@ -1,0 +1,5 @@
+openai==1.14.3
+pydantic==2.6.4
+apscheduler==3.10.4
+rapidfuzz==3.6.2
+redis==5.0.3
